@@ -168,6 +168,46 @@ int main (int argc, char** argv)
             }
         }
 
+        // 5c. "Listen: removed" with only a low cut must not contain phase-shifted music.
+        {
+            CleanerEngine one; one.prepare (sr, 2);
+            EngineParams q; q.autoGain = false; q.delta = true; q.autoCuts = false; q.lowCut = 90; q.highCut = 22000;
+            auto r2 = run (one, in, q, 512);
+            check (rms (r2, (int) sr, r2.getNumSamples() - (int) sr) < inRms * 1.0e-3, "delta is silent when only the low cut works");
+        }
+
+        // 5d. Metallic Highs finds short grains hidden in a held chord, and leaves the chord alone.
+        {
+            const int n = (int) sr * 4;
+            juce::AudioBuffer<float> clean (2, n), dirty (2, n);
+            std::mt19937 rng (7); std::uniform_real_distribution<double> u (0.0, 1.0);
+            for (int i = 0; i < n; ++i)
+            {
+                double v = 0; for (int h = 1; h <= 40; ++h) v += std::sin (2 * M_PI * 220.0 * h * i / sr) / h;
+                clean.setSample (0, i, (float) (0.05 * v)); clean.setSample (1, i, (float) (0.05 * v));
+            }
+            dirty.makeCopyOf (clean);
+            for (int g = 0; g < 80; ++g)
+            {
+                const int len = (int) (0.03 * sr), at = (int) (u (rng) * (n - len)); const double f = 4000 + u (rng) * 9000;
+                for (int i = 0; i < len; ++i)
+                {
+                    const float s = (float) (0.02 * (0.5 - 0.5 * std::cos (2 * M_PI * i / len)) * std::sin (2 * M_PI * f * i / sr));
+                    dirty.addSample (0, at + i, s); dirty.addSample (1, at + i, s);
+                }
+            }
+            EngineParams q; q.autoGain = false; q.autoCuts = false; q.lowCut = 10; q.highCut = 22000; q.amounts[metallic] = 1.0f;
+            CleanerEngine one; one.prepare (sr, 2); auto o = run (one, dirty, q, 512);
+            double before = 0, after = 0; const int lat = one.getLatencySamples();
+            for (int i = (int) sr / 2; i < n - lat; ++i)
+            {
+                before += std::pow (dirty.getSample (0, i) - clean.getSample (0, i), 2);
+                after  += std::pow (o.getSample (0, i + lat) - clean.getSample (0, i), 2);
+            }
+            std::printf ("     grains in a held chord: %.1f dB\n", 10 * std::log10 (after / before));
+            check (after < before * 0.2, "Metallic Highs removes most of the added grains");
+        }
+
         // 6. Mono works.
         CleanerEngine mono;
         mono.prepare (sr, 1);

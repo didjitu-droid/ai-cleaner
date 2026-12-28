@@ -68,7 +68,6 @@ AICleanerEditor::AICleanerEditor (AICleanerProcessor& p)
         k->heart = heartValue;
         content.addAndMakeVisible (k);
         moduleAtts.add (new SliderAttachment (apvts, aic::moduleParamID (m), *k));
-        k->setDoubleClickReturnValue (true, (double) aic::stemPreset (aic::vocals).amounts[(size_t) m]);
     }
 
     outputKnob.format = [] (double v) { return (v > 0.0 ? "+" : "") + juce::String (v, 1) + " dB"; };
@@ -180,6 +179,8 @@ void AICleanerEditor::timerCallback()
         lastStem = stem;
         for (int i = 0; i < stemButtons.size(); ++i)
             stemButtons[i]->setToggleState (aic::stemDisplayOrder (i) == stem, juce::dontSendNotification);
+        for (int m = 0; m < moduleKnobs.size(); ++m)   // double-click = this stem's starting value
+            moduleKnobs[m]->setDoubleClickReturnValue (true, (double) aic::stemPreset (stem).amounts[(size_t) m]);
     }
 }
 

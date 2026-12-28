@@ -9,6 +9,12 @@
 
 namespace aic
 {
+    // Magnitude of the high cut, shared by the engine and the curve on screen.
+    inline float highCutGain (float f, float cut) noexcept
+    {
+        return 1.0f / std::sqrt (1.0f + std::pow (std::max (0.0f, f / cut), 32.0f));
+    }
+
     struct EngineParams
     {
         std::array<float, numModules> amounts {}; // effective amounts 0..1 (module setting x heart)
@@ -39,6 +45,7 @@ namespace aic
 
         // Thread-safe reads for the user interface.
         void  copyDisplaySpectrum (std::array<float, displayPoints>& dest);
+        void  copyDisplayReduction (std::array<float, displayPoints>& dest);   // dB taken away, per band
         float getCurrentLowCut()  const noexcept { return uiLowCut.load(); }
         float getCurrentHighCut() const noexcept { return uiHighCut.load(); }
 
@@ -69,15 +76,15 @@ namespace aic
         std::vector<float> hMed, pMed;                           // harmonic / percussive estimates
 
         // Spectral state (per bin)
-        std::vector<float> power, slowP, floorP /* bleed peak reference */, longP, dispP, prefix, gainDbSmooth, targetDb, tmpDb, prevPower, localMax, medScratch;
+        std::vector<float> power, slowP, floorP /* bleed peak reference */, longP, dispP, prefix, gainDbSmooth, targetDb, tmpDb, prevPower, metalDb, medScratch;
         std::vector<std::vector<float>> powerHistory; // for deverb
         int historyFrames = 6, historyPos = 0;
-        float sibRatioSmooth = -30.0f, mudReductionSmooth = 0.0f;
+        float sibRatioSmooth = -30.0f, mudReductionSmooth = 0.0f, framePeakDb = -120.0f;
         bool spectralPrimed = false;
         int framesSinceAuto = 0;
 
         // Frequency cuts
-        std::vector<Butterworth4> highPass, lowPass;
+        std::vector<Butterworth4> highPass, refHighPass;
         float autoLow = 30.0f, autoHigh = 18000.0f;
         float curLow = 30.0f, curHigh = 18000.0f;
         bool filtersInitialised = false;
@@ -99,6 +106,6 @@ namespace aic
 
         // Display
         juce::SpinLock displayLock;
-        std::array<float, displayPoints> displaySpectrum {};
+        std::array<float, displayPoints> displaySpectrum {}, displayReduction {};
     };
 }

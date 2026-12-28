@@ -37,19 +37,19 @@ Le plugin est installé dans `/Library/Audio/Plug-Ins/VST3` et `/Library/Audio/P
 2. Choisis le type de stem en haut : **Vocals, Drums, Percussion, Bass, Instruments** (synthé, guitare, claviers…) ou **Full Mix**.
 3. Glisse le **cœur** vers le haut ou le bas : il règle les 8 modules en même temps.
 4. Clique sur **Listen: removed** pour entendre ce que le plugin enlève. Si tu entends de la musique dedans, baisse le cœur.
-5. Les **coupes de fréquences** sont en **AUTO** par défaut. Attrape un point pour les régler toi-même.
+5. Les **coupes de fréquences** sont en **AUTO** par défaut. Attrape un point pour les régler toi-même. La courbe jaune montre en direct ce que les modules enlèvent.
 
-Astuces : double-clic sur un bouton = valeur par défaut. Maj + glisser sur le cœur = réglage fin. La fenêtre se redimensionne par le coin en bas à droite.
+Astuces : double-clic sur un bouton = valeur de départ du stem choisi. Maj + glisser sur le cœur = réglage fin. La fenêtre se redimensionne par le coin en bas à droite.
 
 ## Les modules
 
 | Module | Ce qu'il fait |
 |---|---|
-| Metallic Highs | Calme le scintillement « métallique » / « eau » dans les aigus |
+| Metallic Highs | Repère les petits grains numériques isolés dans les aigus (scintillement « métallique » / « eau ») sans toucher aux notes ni aux coups |
 | Sibilance | Adoucit les S et les T |
 | Resonance | Calme les fréquences qui sonnent et sifflent |
 | Mud | Nettoie les bas-médiums flous (comme un EQ qui s'adapte tout seul) |
-| Bleed | Réduit la repisse : sur Drums/Percussion il enlève les notes tenues qui ont bavé (basse, synthé), sur les stems mélodiques il enlève les coups de batterie qui ont bavé |
+| Bleed | Réduit la repisse : sur Drums/Percussion il enlève les notes tenues qui ont bavé (basse, synthé), sur les stems mélodiques il enlève les coups de batterie qui ont bavé. Il n'agit qu'entre les notes ou les coups du stem ; il est bas ou à zéro par défaut |
 | Deverb | Réduit les queues de reverb |
 | Stereo Fix | Stabilise la stéréo et met le grave en mono |
 | Punch | Redonne de l'attaque aux transitoires |

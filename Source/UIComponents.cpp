@@ -387,6 +387,7 @@ juce::String FreqDisplay::formatHz (float f)
 void FreqDisplay::timerCallback()
 {
     engine.copyDisplaySpectrum (spectrum);
+    engine.copyDisplayReduction (reduction);
     if (isShowing())
         repaint();
 }
@@ -403,6 +404,13 @@ void FreqDisplay::paint (juce::Graphics& g)
     g.setColour (col::muted);
     g.setFont (outfit (11.0f, true, 0.16f));
     g.drawText ("FREQUENCY CUTS", juce::Rectangle<float> (12.0f, 6.0f, autoButtonX - 16.0f, 26.0f), juce::Justification::centredLeft, false);
+
+    // Legend of the live reduction curve
+    g.setColour (col::yellow);
+    g.fillRoundedRectangle (292.0f, 17.5f, 16.0f, 3.0f, 1.5f);
+    g.setColour (col::muted);
+    g.setFont (outfit (12.0f, false));
+    g.drawText ("Removed by the modules (live)", juce::Rectangle<float> (314.0f, 6.0f, 200.0f, 26.0f), juce::Justification::centredLeft, false);
 
     const float lo = shownLow(), hi = shownHigh();
     {
@@ -457,7 +465,7 @@ void FreqDisplay::paint (juce::Graphics& g)
         g.fillPath (sp);
     }
 
-    // Filter curve (24 dB/oct on both sides)
+    // Filter curve: low cut 24 dB/oct, high cut as steep as the engine's
     const float base = pa.getY() + 12.0f;
     {
         juce::Path cv;
@@ -466,13 +474,33 @@ void FreqDisplay::paint (juce::Graphics& g)
             const float f = 20.0f * std::pow (1000.0f, (float) i / 160.0f);
             float db = 0.0f;
             if (f < lo) db -= 24.0f * std::log2 (lo / f);
-            if (f > hi) db -= 24.0f * std::log2 (f / hi);
+            if (hi < 20000.0f) db += 20.0f * std::log10 (aic::highCutGain (f, hi) + 1.0e-6f);
             db = juce::jmax (-30.0f, db);
             const float y = juce::jmin (pa.getBottom(), base - db * (pa.getBottom() - base) / 30.0f);
             if (i == 0) cv.startNewSubPath (freqToX (f), y); else cv.lineTo (freqToX (f), y);
         }
         g.setColour (col::pink);
         g.strokePath (cv, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    // What the modules take away right now, hanging from the flat line (12 dB = full height)
+    {
+        juce::Path rd;
+        const float logMin = std::log (aic::CleanerEngine::displayMinHz), logMax = std::log (aic::CleanerEngine::displayMaxHz);
+        for (int i = 0; i < aic::CleanerEngine::displayPoints; ++i)
+        {
+            const float f = std::exp (logMin + (logMax - logMin) * ((float) i + 0.5f) / aic::CleanerEngine::displayPoints);
+            const float y = base + juce::jlimit (0.0f, 1.0f, reduction[(size_t) i] / 12.0f) * (pa.getBottom() - base);
+            if (i == 0) rd.startNewSubPath (freqToX (f), y); else rd.lineTo (freqToX (f), y);
+        }
+        juce::Path area (rd);
+        area.lineTo (pa.getRight(), base);
+        area.lineTo (pa.getX(), base);
+        area.closeSubPath();
+        g.setColour (col::yellow.withAlpha (0.20f));
+        g.fillPath (area);
+        g.setColour (col::yellow);
+        g.strokePath (rd, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
     for (auto [x, c, d] : { std::tuple<float, juce::Colour, Drag> { xl, col::teal, Drag::low }, { xh, col::orange, Drag::high } })

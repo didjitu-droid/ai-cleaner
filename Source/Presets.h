@@ -68,13 +68,15 @@ namespace aic
     inline const StemPreset& stemPreset (int s)
     {
         static const StemPreset presets[numStems] = {
+            // Bleed starts low or off: on real Suno stems there is very little of it, so it is a tool to
+            // reach for when bleed can be heard between the notes.
             //  Metal Sib  Res  Mud Bleed Dev  Ster Punch   low     high     autoLow      autoHigh
-            { { 80,  80,  70,  40,  40,  50,  70,   0 },   90.0f, 16000.0f,  60.0f, 160.0f, 12000.0f, 17500.0f }, // Vocals
-            { { 90,  20,  50,  10,  40,  15,  40,  50 },   30.0f, 17000.0f,  20.0f,  60.0f, 14000.0f, 19500.0f }, // Drums
-            { { 40,   0,  50,  40,  30,   0, 100,   0 },   30.0f, 12000.0f,  20.0f,  45.0f,  6000.0f, 16000.0f }, // Bass
-            { { 80,  40,  60,  30,  30,  15,  60,  20 },   50.0f, 16000.0f,  25.0f, 120.0f, 12000.0f, 18000.0f }, // Instruments
-            { { 70,  50,  50,  30,   0,  20,  50,  20 },   25.0f, 17000.0f,  20.0f,  40.0f, 15000.0f, 19500.0f }, // Full Mix
-            { { 80,  20,  40,   0,  25,  15,  30,  40 },   40.0f, 18000.0f,  30.0f, 100.0f, 14000.0f, 19500.0f }  // Percussion
+            { { 80,  80,  60,  40,  20,  50,  70,   0 },   90.0f, 16000.0f,  60.0f, 160.0f, 12000.0f, 17500.0f }, // Vocals
+            { {100,  20,  40,  10,  20,  15,  40,  50 },   30.0f, 17000.0f,  20.0f,  60.0f, 14000.0f, 19500.0f }, // Drums
+            { {100,   0,  40,  40,   0,   0, 100,   0 },   30.0f, 12000.0f,  20.0f,  45.0f,  6000.0f, 16000.0f }, // Bass
+            { {100,  40,  50,  30,   0,  15,  60,  20 },   50.0f, 16000.0f,  25.0f, 120.0f, 12000.0f, 18000.0f }, // Instruments
+            { {100,  50,  50,  30,   0,  20,  50,  20 },   25.0f, 17000.0f,  20.0f,  40.0f, 15000.0f, 19500.0f }, // Full Mix
+            { {100,  20,  40,   0,  10,  15,  30,  40 },   40.0f, 18000.0f,  30.0f, 100.0f, 14000.0f, 19500.0f }  // Percussion
         };
         return presets[s];
     }

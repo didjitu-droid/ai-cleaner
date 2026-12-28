@@ -42,7 +42,7 @@ void CleanerEngine::prepare (double newSampleRate, int newNumChannels)
     outAccum.assign ((size_t) numChannels, std::vector<float> ((size_t) fftSize, 0.0f));
     fftBuf.assign ((size_t) numChannels, std::vector<float> ((size_t) fftSize * 2, 0.0f));
 
-    for (auto* v : { &power, &slowP, &floorP, &longP, &dispP, &gainDbSmooth, &targetDb, &tmpDb, &prevPower, &localMax, &hMed, &pMed })
+    for (auto* v : { &power, &slowP, &floorP, &longP, &dispP, &gainDbSmooth, &targetDb, &tmpDb, &prevPower, &metalDb, &hMed, &pMed })
         v->assign ((size_t) numBins, 0.0f);
     medScratch.assign (64, 0.0f);
 
@@ -57,7 +57,7 @@ void CleanerEngine::prepare (double newSampleRate, int newNumChannels)
     powerHistory.assign ((size_t) historyFrames, std::vector<float> ((size_t) numBins, 0.0f));
 
     highPass.assign ((size_t) numChannels, {});
-    lowPass.assign ((size_t) numChannels, {});
+    refHighPass.assign ((size_t) numChannels, {});
 
     reset();
 }
@@ -72,7 +72,7 @@ void CleanerEngine::reset()
     for (auto& v : dryDelay) std::fill (v.begin(), v.end(), 0.0f);
     frameCount = 0;
     dryPos = 0;
-    for (auto* v : { &power, &slowP, &longP, &dispP, &gainDbSmooth, &targetDb, &tmpDb, &prevPower })
+    for (auto* v : { &power, &slowP, &longP, &dispP, &gainDbSmooth, &targetDb, &tmpDb, &prevPower, &metalDb })
         std::fill (v->begin(), v->end(), 0.0f);
     std::fill (floorP.begin(), floorP.end(), 0.0f);
 
@@ -81,9 +81,10 @@ void CleanerEngine::reset()
     spectralPrimed = false;
     sibRatioSmooth = -30.0f;
     mudReductionSmooth = 0.0f;
+    framePeakDb = -120.0f;
 
     for (auto& f : highPass) f.reset();
-    for (auto& f : lowPass)  f.reset();
+    for (auto& f : refHighPass) f.reset();
     filtersInitialised = false;
 
     sideLowPass.reset();
@@ -100,12 +101,19 @@ void CleanerEngine::reset()
 
     const juce::SpinLock::ScopedLockType sl (displayLock);
     displaySpectrum.fill (-120.0f);
+    displayReduction.fill (0.0f);
 }
 
 void CleanerEngine::copyDisplaySpectrum (std::array<float, displayPoints>& dest)
 {
     const juce::SpinLock::ScopedLockType sl (displayLock);
     dest = displaySpectrum;
+}
+
+void CleanerEngine::copyDisplayReduction (std::array<float, displayPoints>& dest)
+{
+    const juce::SpinLock::ScopedLockType sl (displayLock);
+    dest = displayReduction;
 }
 
 //==============================================================================
@@ -165,11 +173,16 @@ void CleanerEngine::process (juce::AudioBuffer<float>& buffer, const EngineParam
         }
 
         // --- Frequency cuts ---
-        for (int c = 0; c < chans; ++c)
-        {
-            if (highPassActive) wet[c] = highPass[(size_t) c].process (wet[c]);
-            if (lowPassActive)  wet[c] = lowPass[(size_t) c].process (wet[c]);
-        }
+        // Low cut here; the high cut is applied without phase shift in processFrame().
+        // The reference for "Listen: removed" goes through the same low cut, so that it holds what
+        // was removed and not the phase difference of the filter.
+        float ref[2] = { dry[0], dry[1] };
+        if (highPassActive)
+            for (int c = 0; c < chans; ++c)
+            {
+                wet[c] = highPass[(size_t) c].process (wet[c]);
+                ref[c] = refHighPass[(size_t) c].process (ref[c]);
+            }
 
         // --- Stereo fix ---
         if (chans > 1)
@@ -233,7 +246,7 @@ void CleanerEngine::process (juce::AudioBuffer<float>& buffer, const EngineParam
         {
             float out;
             if (p.delta)
-                out = (dry[c] - wet[c]) * outGainSmooth;   // only what the plugin removes
+                out = (ref[c] - wet[c]) * outGainSmooth;   // only what the plugin removes
             else
                 out = (wet[c] * autoGainSmooth * mixSmooth + dry[c] * (1.0f - mixSmooth)) * outGainSmooth;
 
@@ -278,8 +291,11 @@ void CleanerEngine::updateFilters (const EngineParams& p, int numSamples)
 
     for (int c = 0; c < numChannels; ++c)
     {
-        if (highPassActive) highPass[(size_t) c].setHighPass (sampleRate, curLow);
-        if (lowPassActive)  lowPass[(size_t) c].setLowPass (sampleRate, curHigh);
+        if (highPassActive)
+        {
+            highPass[(size_t) c].setHighPass (sampleRate, curLow);
+            refHighPass[(size_t) c].setHighPass (sampleRate, curLow);
+        }
     }
 
     uiLowCut.store (curLow);
@@ -453,15 +469,6 @@ void CleanerEngine::processFrame (const EngineParams& p)
         return (prefix[(size_t) b + 1] - prefix[(size_t) a]) / (float) (b - a + 1);
     };
 
-    // Local maximum over +-3 bins (nearest harmonic peak), for the bleed "gap" rule.
-    for (int k = 0; k < numBins; ++k)
-    {
-        float mx = 0.0f;
-        for (int j = std::max (0, k - 3); j <= std::min (numBins - 1, k + 3); ++j)
-            mx = std::max (mx, power[(size_t) j]);
-        localMax[(size_t) k] = mx;
-    }
-
     // Bleed reference: recent peak of each band (1/6 octave), falling slowly.
     // floorP holds this peak reference.
     for (int k = 0; k < numBins; ++k)
@@ -506,22 +513,34 @@ void CleanerEngine::processFrame (const EngineParams& p)
     const float lateDecay = std::pow (10.0f, -6.0f * (float) (historyFrames * frameSec) / 0.5f);
     const float revFloor = std::pow (10.0f, -aRev * 8.0f / 10.0f);  // at most -8 dB
 
+    // Bleed only works in the gaps: when the stem itself is playing, its own attacks look exactly
+    // like bleed, and the bleed is masked anyway.
+    const float frameDb = toDb (prefix[(size_t) numBins]);
+    framePeakDb = std::max (frameDb, framePeakDb - (float) (12.0 * frameSec));
+    const float gap = clamp01 ((framePeakDb - frameDb - 9.0f) / 9.0f);
+    const float bleedAmt = p.stem == fullMix ? aBleed : aBleed * gap;
+
     // 4. Per-bin reduction in dB.
     for (int k = 0; k < numBins; ++k)
     {
         const float f = binToHz (k);
         const float pw = power[(size_t) k] + eps;
         float red = 0.0f;
+        metalDb[(size_t) k] = 0.0f;
 
         if (f > 30.0f)
         {
-            // Metallic highs: unstable, spiky energy above ~3 kHz pulled back toward its average.
+            // Metallic highs: isolated digital grains above ~3 kHz pulled back to their surroundings.
             const float wMetal = ramp (f, 2500.0f, 4000.0f);
             if (aMetal > 0.0f && wMetal > 0.0f)
             {
-                // Only energy that jumps above its own recent average (stable notes are left alone).
-                const float over = toDb (pw) - toDb (slowP[(size_t) k] * 1.6f);
-                red += wMetal * aMetal * clampf (over * 0.8f, 0.0f, 12.0f);
+                // A digital grain sticks out both in time (not held like a note) and in frequency
+                // (not broadband like a hit). Notes and hits each have a high reference, so they pass.
+                float held = hMed[(size_t) k];
+                for (int j = std::max (0, k - 2); j <= std::min (numBins - 1, k + 2); ++j)
+                    held = std::max (held, hMed[(size_t) j]);          // tolerate vibrato
+                const float over = toDb (pw) - toDb (std::max (held, pMed[(size_t) k])) - 7.0f;
+                metalDb[(size_t) k] = wMetal * aMetal * clampf (over * 2.2f, 0.0f, 24.0f);   // own, instant path
             }
 
             // Resonance: narrow peaks sticking out of the local spectral envelope.
@@ -543,15 +562,15 @@ void CleanerEngine::processFrame (const EngineParams& p)
                 red += mudReductionSmooth * std::exp (-0.5f * o * o);
             }
 
-            // Bleed: quiet content that never rises far above the bin's own floor is gated down.
-            if (aBleed > 0.0f && f > 40.0f)
+            // Bleed: content of the wrong kind for this stem, lowered only between its own notes/hits.
+            if (bleedAmt > 0.0f && f > 40.0f)
             {
                 const float hpDb = toDb (hMed[(size_t) k]) - toDb (pMed[(size_t) k]);   // > 0: held, < 0: hit
                 if (p.stem == drums || p.stem == percussion)
                 {
                     // Drum / percussion stem: the bleed is held notes (bass, synth, voice) between the hits.
                     if (f > 150.0f && f < 8000.0f)
-                        red += aBleed * 12.0f * clamp01 ((hpDb - 9.0f) / 12.0f);
+                        red += bleedAmt * 12.0f * clamp01 ((hpDb - 9.0f) / 12.0f);
                 }
                 else if (p.stem == fullMix)
                 {
@@ -562,7 +581,7 @@ void CleanerEngine::processFrame (const EngineParams& p)
                 else
                 {
                     // Tonal stem: the bleed is drum hits (short, broadband).
-                    red += aBleed * 10.0f * clamp01 ((-hpDb - 5.0f) / 12.0f);
+                    red += bleedAmt * 10.0f * clamp01 ((-hpDb - 5.0f) / 12.0f);
                 }
             }
 
@@ -598,14 +617,25 @@ void CleanerEngine::processFrame (const EngineParams& p)
         s += (t > s ? attack : release) * (t - s);
     }
 
-    // 6. Apply gains, inverse FFT, overlap-add.
+    // 6. Apply gains and the high cut (96 dB/octave, no phase shift), inverse FFT, overlap-add.
+    for (int k = 0; k < numBins; ++k)
+    {
+        // Grains last 1-3 frames, so their correction must not linger like the other modules' does.
+        const float grain = std::max (metalDb[(size_t) k],
+                                      0.6f * std::max (metalDb[(size_t) std::max (0, k - 1)],
+                                                       metalDb[(size_t) std::min (numBins - 1, k + 1)]));
+        float g = std::pow (10.0f, -(gainDbSmooth[(size_t) k] + grain) / 20.0f);
+        if (lowPassActive)
+            g *= highCutGain (binToHz (k), curHigh);
+        tmpDb[(size_t) k] = g;
+    }
     const float olaScale = (float) hopSize / ((float) fftSize * 0.5f);
     for (int c = 0; c < chans; ++c)
     {
         auto& buf = fftBuf[(size_t) c];
         for (int k = 0; k < numBins; ++k)
         {
-            const float g = std::pow (10.0f, -gainDbSmooth[(size_t) k] / 20.0f);
+            const float g = tmpDb[(size_t) k];
             buf[(size_t) (2 * k)] *= g;
             buf[(size_t) (2 * k + 1)] *= g;
             if (k > 0 && k < fftSize / 2)
@@ -624,7 +654,7 @@ void CleanerEngine::processFrame (const EngineParams& p)
 
     // 7. Display spectrum and automatic cuts.
     {
-        std::array<float, displayPoints> tmp {};
+        std::array<float, displayPoints> tmp {}, red {};
         const float logMin = std::log (displayMinHz), logMax = std::log (displayMaxHz);
         for (int i = 0; i < displayPoints; ++i)
         {
@@ -636,10 +666,16 @@ void CleanerEngine::processFrame (const EngineParams& p)
             for (int k = a; k <= b; ++k)
                 mx = std::max (mx, dispP[(size_t) k]);
             tmp[(size_t) i] = toDb (mx);
+            float rd = 0.0f;
+            for (int k = a; k <= b; ++k)
+                rd += gainDbSmooth[(size_t) k] + metalDb[(size_t) k];
+            red[(size_t) i] = rd / (float) (b - a + 1);
         }
         if (displayLock.tryEnter())
         {
             displaySpectrum = tmp;
+            for (int i = 0; i < displayPoints; ++i)   // slow enough to read
+                displayReduction[(size_t) i] += dispCoef * (red[(size_t) i] - displayReduction[(size_t) i]);
             displayLock.exit();
         }
     }

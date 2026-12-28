@@ -117,6 +117,8 @@ namespace ui
         // Area (in this component) where the AUTO button sits, so the header leaves room for it.
         static constexpr float autoButtonX = 140.0f;
 
+        void refresh() { timerCallback(); }   // pull the newest spectrum now
+
     private:
         void timerCallback() override;
         juce::Rectangle<float> plotArea() const;
@@ -136,7 +138,7 @@ namespace ui
         bool autoOn = true;
 
         enum class Drag { none, low, high } dragging = Drag::none;
-        std::array<float, aic::CleanerEngine::displayPoints> spectrum {};
+        std::array<float, aic::CleanerEngine::displayPoints> spectrum {}, reduction {};
     };
 
     //==========================================================================
