@@ -14,7 +14,7 @@ env:
 jobs:
   mac:
     name: macOS (VST3 + AU, Apple Silicon + Intel)
-    runs-on: macos-15
+    runs-on: macos-15-intel   # still builds for Apple Silicon + Intel; the arm64 machines are short of capacity
     steps:
       - uses: actions/checkout@v4
 
